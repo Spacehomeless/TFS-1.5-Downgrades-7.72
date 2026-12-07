@@ -3,7 +3,8 @@ name: Build with vcpkg
 on:
   workflow_dispatch:
   push:
-    branches: [ "7.72" ]
+    branches:
+      - "7.72"
     tags:
       - "v*"
     paths:
@@ -28,49 +29,39 @@ jobs:
         with:
           submodules: true
 
-      - name: Unshallow
-        run: git fetch --prune --unshallow
-        continue-on-error: true
-
-      - name: Get latest CMake
-        uses: lukka/get-cmake@latest
-
       - name: Windows - remove C:/mysql*
         run: Get-ChildItem -Path "C:\" -Filter "mysql*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
         shell: pwsh
 
-      - name: Set Environment vars
+      - name: Install dependencies via vcpkg
         run: |
-          echo "CXX=cl.exe" >> $GITHUB_ENV
-          echo "CC=cl.exe" >> $GITHUB_ENV
+          $vcpkgRoot = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { "C:\vcpkg" }
+          & "$vcpkgRoot\vcpkg.exe" install --triplet x64-windows boost-asio boost-iostreams boost-system boost-filesystem boost-variant boost-lockfree lua luajit libmariadb pugixml cryptopp fmt
+        shell: pwsh
 
-      - name: Run vcpkg
-        uses: lukka/run-vcpkg@main
-        with:
-          vcpkgArguments: boost-asio boost-iostreams boost-system boost-filesystem boost-variant boost-lockfree lua luajit libmariadb pugixml cryptopp fmt
-          vcpkgDirectory: ${{ runner.workspace }}/vcpkg/
-          vcpkgTriplet: x64-windows
-          vcpkgGitCommitId: 5568f110b509a9fd90711978a7cb76bae75bb092
-
-     - name: Build with CMake
-    run: |
-      $vcpkgRoot = "${{ runner.workspace }}\vcpkg"
-      $buildDir = "${{ runner.workspace }}\build"
-      cmake -S . -B "$buildDir" -A x64 -DCMAKE_TOOLCHAIN_FILE="$vcpkgRoot\scripts\buildsystems\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows -DUSE_LUAJIT=ON
-      cmake --build "$buildDir" --config Release --parallel
-    shell: pwsh
+      - name: Build with CMake
+        run: |
+          $vcpkgRoot = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { "C:\vcpkg" }
+          $buildDir = "${{ runner.workspace }}\build"
+          cmake -S . -B "$buildDir" -A x64 -DCMAKE_TOOLCHAIN_FILE="$vcpkgRoot\scripts\buildsystems\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows -DUSE_LUAJIT=ON
+          cmake --build "$buildDir" --config Release --parallel
+        shell: pwsh
 
       - name: Collect server files
         run: |
-          New-Item -ItemType Directory -Force -Path "${{ runner.workspace }}/package"
-          Copy-Item "${{ runner.workspace }}/build/tfs.exe" -Destination "${{ runner.workspace }}/package/" -ErrorAction SilentlyContinue
-          Copy-Item "${{ runner.workspace }}/build/*.dll" -Destination "${{ runner.workspace }}/package/" -ErrorAction SilentlyContinue
-          Copy-Item "data" -Destination "${{ runner.workspace }}/package/data" -Recurse -ErrorAction SilentlyContinue
-          Copy-Item "config.lua.dist" -Destination "${{ runner.workspace }}/package/" -ErrorAction SilentlyContinue
-          Copy-Item "schema.sql" -Destination "${{ runner.workspace }}/package/" -ErrorAction SilentlyContinue
-          Copy-Item "key.pem" -Destination "${{ runner.workspace }}/package/" -ErrorAction SilentlyContinue
-          Copy-Item "LICENSE" -Destination "${{ runner.workspace }}/package/" -ErrorAction SilentlyContinue
-          Copy-Item "README.md" -Destination "${{ runner.workspace }}/package/" -ErrorAction SilentlyContinue
+          $pkg = "${{ runner.workspace }}\package"
+          $buildDir = "${{ runner.workspace }}\build"
+          $vcpkgRoot = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { "C:\vcpkg" }
+          New-Item -ItemType Directory -Force -Path "$pkg" | Out-Null
+          Get-ChildItem -Path "$buildDir" -Filter "tfs.exe" -Recurse | Select-Object -First 1 | Copy-Item -Destination "$pkg\" -ErrorAction SilentlyContinue
+          Get-ChildItem -Path "$buildDir" -Filter "*.dll" -Recurse | Copy-Item -Destination "$pkg\" -ErrorAction SilentlyContinue
+          Get-ChildItem -Path "$vcpkgRoot\installed\x64-windows\bin" -Filter "*.dll" -Recurse | Copy-Item -Destination "$pkg\" -ErrorAction SilentlyContinue
+          Copy-Item "data" -Destination "$pkg\data" -Recurse -ErrorAction SilentlyContinue
+          Copy-Item "config.lua.dist" -Destination "$pkg\" -ErrorAction SilentlyContinue
+          Copy-Item "schema.sql" -Destination "$pkg\" -ErrorAction SilentlyContinue
+          Copy-Item "key.pem" -Destination "$pkg\" -ErrorAction SilentlyContinue
+          Copy-Item "LICENSE" -Destination "$pkg\" -ErrorAction SilentlyContinue
+          Copy-Item "README.md" -Destination "$pkg\" -ErrorAction SilentlyContinue
         shell: pwsh
 
       - name: Upload server artifact
