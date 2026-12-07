@@ -52,13 +52,13 @@ jobs:
           vcpkgTriplet: x64-windows
           vcpkgGitCommitId: 5568f110b509a9fd90711978a7cb76bae75bb092
 
-      - name: Build with CMake
-        uses: lukka/run-cmake@main
-        with:
-          useVcpkgToolchainFile: true
-          buildDirectory: ${{ runner.workspace }}/build
-          cmakeListsOrSettingsJson: CMakeListsTxtAdvanced
-          cmakeAppendedArgs: '-G Ninja -DCMAKE_BUILD_TYPE="Release" -DUSE_LUAJIT="on"'
+     - name: Build with CMake
+    run: |
+      $vcpkgRoot = "${{ runner.workspace }}\vcpkg"
+      $buildDir = "${{ runner.workspace }}\build"
+      cmake -S . -B "$buildDir" -A x64 -DCMAKE_TOOLCHAIN_FILE="$vcpkgRoot\scripts\buildsystems\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows -DUSE_LUAJIT=ON
+      cmake --build "$buildDir" --config Release --parallel
+    shell: pwsh
 
       - name: Collect server files
         run: |
