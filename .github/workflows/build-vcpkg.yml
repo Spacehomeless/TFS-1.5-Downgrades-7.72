@@ -38,11 +38,11 @@ jobs:
           $vcpkgRoot = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { "C:\vcpkg" }
           & "$vcpkgRoot\vcpkg.exe" install --triplet x64-windows boost-asio boost-iostreams boost-system boost-filesystem boost-variant boost-lockfree lua luajit libmariadb pugixml cryptopp fmt
         shell: pwsh
-        
-        - name: Fix Boost io_service for newer Boost
-    run: |
-      (Get-Content "src\connection.h" -Raw) -replace '\bio_service\b', 'io_context' | Set-Content "src\connection.h" -NoNewline
-    shell: pwsh
+
+      - name: Fix Boost io_service for newer Boost
+        run: |
+          (Get-Content "src\connection.h" -Raw) -replace '\bio_service\b', 'io_context' | Set-Content "src\connection.h" -NoNewline
+        shell: pwsh
 
       - name: Build with CMake
         run: |
