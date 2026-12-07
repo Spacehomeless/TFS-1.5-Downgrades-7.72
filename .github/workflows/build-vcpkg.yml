@@ -40,14 +40,10 @@ jobs:
         shell: pwsh
         run: |
           $vcpkgRoot = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { "C:\vcpkg" }
-
-          # Jeśli w repozytorium jest vcpkg.json, użyj trybu manifestowego;
-          # w przeciwnym razie cofnij rejestr vcpkg do stabilnego baseline sprzed fmt v12 i nowszego Asio.
           if (Test-Path "vcpkg.json") {
             & "$vcpkgRoot\vcpkg.exe" install --triplet x64-windows
           } else {
             Push-Location "$vcpkgRoot"
-            # Commit z okolic końca 2023 r. (przed breaking changes w fmt v11/v12 i nowszym Asio)
             git fetch --depth=1 origin 735049178350b868148236d02581d62d9e771553 2>$null
             git checkout --detach 735049178350b868148236d02581d62d9e771553 2>$null
             Pop-Location
@@ -75,17 +71,10 @@ jobs:
             $content = Get-Content $f.FullName -Raw
             $original = $content
 
-            # Boost.Asio: io_service -> io_context
             $content = $content -replace '\bboost::asio::io_service\b', 'boost::asio::io_context'
             $content = $content -replace '\bio_service\b', 'io_context'
-
-            # Boost.Asio: io_context::work -> executor_work_guard
             $content = $content -replace 'boost::asio::io_context::work', 'boost::asio::executor_work_guard<boost::asio::io_context::executor_type>'
-
-            # Boost.Asio: expires_from_now -> expires_after
             $content = $content -replace '\.expires_from_now\(', '.expires_after('
-
-            # Boost.Asio: address_v4::to_ulong -> to_uint
             $content = $content -replace '\.to_ulong\(', '.to_uint('
 
             if ($content -ne $original) {
@@ -93,29 +82,13 @@ jobs:
             }
           }
 
-          # Naprawa fmt v12 dla AccessList_t w src/iomapserialize.cpp (jeśli występuje)
           $iomap = "src\iomapserialize.cpp"
           if (Test-Path $iomap) {
             $txt = Get-Content $iomap -Raw
-            if ($txt -match 'AccessList_t') {
-              # Bezpieczny fallback: jeśli AccessList_t nie ma formatera fmt, zamieniamy go na string/c_str lub dodajemy formatter
-              if ($txt -notmatch 'fmt::formatter<AccessList_t>') {
-                $formatter = @"
-
-template <>
-struct fmt::formatter<AccessList_t> : fmt::formatter<std::string_view> {
-	auto format(const AccessList_t& list, fmt::format_context& ctx) const {
-		if constexpr (requires { list.getList(); }) {
-			return fmt::formatter<std::string_view>::format(list.getList(), ctx);
-		} else {
-			return fmt::formatter<std::string_view>::format("", ctx);
-		}
-	}
-};
-"@
-                $txt = $txt -replace '(#include\s+"iomapserialize\.h")', "`$1`n$formatter"
-                Set-Content -Path $iomap -Value $txt -NoNewline
-              }
+            if (($txt -match 'AccessList_t') -and ($txt -notmatch 'fmt::formatter<AccessList_t>')) {
+              $formatter = "`ntemplate <> struct fmt::formatter<AccessList_t> : fmt::formatter<std::string_view> { auto format(const AccessList_t& list, fmt::format_context& ctx) const { if constexpr (requires { list.getList(); }) { return fmt::formatter<std::string_view>::format(list.getList(), ctx); } else { return fmt::formatter<std::string_view>::format(`"`", ctx); } } };`n"
+              $txt = $txt -replace '(#include\s+"iomapserialize\.h")', "`$1$formatter"
+              Set-Content -Path $iomap -Value $txt -NoNewline
             }
           }
 
